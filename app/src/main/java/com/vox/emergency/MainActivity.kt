@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -19,18 +20,21 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var tts: TextToSpeech
     private lateinit var languageSpinner: Spinner
     private lateinit var historyText: TextView
-    private lateinit var statusText: TextView
-    private lateinit var modeText: TextView
+    private lateinit var modeStatus: TextView
+    private lateinit var autoStatus: TextView
 
     private var ttsReady = false
     private var autoMode = false
     private val history = mutableListOf<String>()
 
-    private val navy = Color.rgb(16, 27, 53)
-    private val blue = Color.rgb(38, 105, 210)
-    private val red = Color.rgb(190, 65, 65)
-    private val teal = Color.rgb(20, 130, 145)
+    private val bgColor = Color.rgb(12, 20, 40)
+    private val surface = Color.rgb(25, 38, 65)
+    private val surfaceLight = Color.rgb(34, 49, 78)
+    private val blue = Color.rgb(43, 112, 230)
+    private val red = Color.rgb(205, 67, 75)
+    private val cyan = Color.rgb(20, 155, 180)
     private val white = Color.WHITE
+    private val muted = Color.rgb(177, 193, 218)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -38,11 +42,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         tts = TextToSpeech(this, this)
 
         val scroll = ScrollView(this)
-        scroll.setBackgroundColor(Color.rgb(242, 246, 252))
+        scroll.setBackgroundColor(bgColor)
+        scroll.isFillViewport = true
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(20, 24, 20, 24)
+            setPadding(dp(18), dp(22), dp(18), dp(28))
         }
 
         scroll.addView(root)
@@ -51,8 +56,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(18, 20, 18, 20)
-            setBackgroundColor(navy)
+            setPadding(dp(16), dp(17), dp(16), dp(17))
+            background = rounded(surface, 18)
         }
 
         val logo = TextView(this).apply {
@@ -61,197 +66,226 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             setTextColor(white)
-            setBackgroundColor(blue)
-            setPadding(15, 8, 15, 8)
+            background = rounded(blue, 12)
+            layoutParams = LinearLayout.LayoutParams(dp(54), dp(58))
         }
-
         header.addView(logo)
 
-        val heading = TextView(this).apply {
-            text = "  VOX\n  EMERGENCY NETWORK"
-            textSize = 18f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(white)
+        val brand = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(13), 0, 0, 0)
         }
+        brand.addView(makeText("VOX", 24f, white, true))
+        brand.addView(makeText("EMERGENCY NETWORK", 12f, muted, true))
+        header.addView(brand)
 
-        header.addView(heading)
         root.addView(header)
+        addSpace(root, 25)
 
-        addSpace(root, 16)
+        addHeading(root, "Emergency Dashboard")
+        addLabel(root, "Choose how you want to activate an alert.")
+        addSpace(root, 17)
 
-        addSectionTitle(root, "Emergency Dashboard")
-        addText(root, "Choose how you want to activate an alert.")
-
-        addSpace(root, 14)
-
-        // MODE CARDS
-        val modes = LinearLayout(this).apply {
+        // TWO ALERT MODES
+        val modeRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
         }
 
-        val manualButton = Button(this).apply {
-            text = "MANUAL ALERT"
-            setTextColor(white)
-            setBackgroundColor(blue)
-            setOnClickListener {
-                autoMode = false
-                updateMode()
-            }
+        val manualButton = makeButton("MANUAL ALERT", blue) {
+            autoMode = false
+            updateMode()
         }
 
-        val autoButton = Button(this).apply {
-            text = "AUTO ALERT"
-            setTextColor(white)
-            setBackgroundColor(red)
-            setOnClickListener {
-                autoMode = true
-                updateMode()
-            }
+        val autoButton = makeButton("AUTO ALERT", red) {
+            autoMode = true
+            updateMode()
         }
 
-        modes.addView(manualButton, LinearLayout.LayoutParams(0, 58, 1f))
-        modes.addView(autoButton, LinearLayout.LayoutParams(0, 58, 1f))
-        root.addView(modes)
+        modeRow.addView(manualButton,
+            LinearLayout.LayoutParams(0, dp(58), 1f).apply {
+                marginEnd = dp(6)
+            })
 
+        modeRow.addView(autoButton,
+            LinearLayout.LayoutParams(0, dp(58), 1f).apply {
+                marginStart = dp(6)
+            })
+
+        root.addView(modeRow)
+        addSpace(root, 13)
+
+        modeStatus = addInfoCard(
+            root, "CURRENT MODE", "MANUAL ALERT SELECTED", blue
+        )
+
+        autoStatus = addInfoCard(
+            root, "AUTO ALERT STATUS",
+            "WAITING FOR SENSOR CONNECTION", red
+        )
+
+        addSpace(root, 25)
+
+        addHeading(root, "Manual Alert Controls")
+        addLabel(root, "Select an alert to start its voice announcement.")
         addSpace(root, 12)
 
-        modeText = addStatusCard(
-            root,
-            "CURRENT MODE",
-            "MANUAL ALERT SELECTED",
-            blue
-        )
+        addFeatureCard(root, "EARTHQUAKE ALERT",
+            "Vibration demonstration warning", red) {
+            manualAnnounce(
+                "Earthquake warning. Stay calm and follow official safety instructions.",
+                "भूकंप की चेतावनी। शांत रहें और आधिकारिक सुरक्षा निर्देशों का पालन करें।",
+                "EARTHQUAKE"
+            )
+        }
 
-        statusText = addStatusCard(
-            root,
-            "AUTO ALERT STATUS",
-            "Waiting for sensor connection",
-            red
-        )
+        addFeatureCard(root, "FLOOD ALERT",
+            "Water-level demonstration warning", cyan) {
+            manualAnnounce(
+                "Flood warning. Move to a safe area and follow local authority instructions.",
+                "बाढ़ की चेतावनी। सुरक्षित स्थान पर जाएँ और स्थानीय अधिकारियों के निर्देशों का पालन करें।",
+                "FLOOD"
+            )
+        }
 
-        addSpace(root, 18)
+        addFeatureCard(root, "TEST ANNOUNCEMENT",
+            "Check the VOX voice system", blue) {
+            manualAnnounce(
+                "This is a VOX emergency network test announcement.",
+                "यह VOX आपातकालीन वॉइस नेटवर्क का परीक्षण संदेश है।",
+                "TEST"
+            )
+        }
 
-        addSectionTitle(root, "Manual Alert Controls")
-        addText(root, "Select an alert to start its voice announcement.")
+        addSpace(root, 24)
 
-        addSpace(root, 8)
+        addHeading(root, "Announcement Language")
+        addLabel(root, "Choose the voice language.")
+        addSpace(root, 9)
 
-        addFeatureButton(root, "EARTHQUAKE ALERT", red) {
-            if (!autoMode) {
-                announce(
-                    "Earthquake warning. Stay calm and follow official safety instructions.",
-                    "भूकंप की चेतावनी। शांत रहें और आधिकारिक सुरक्षा निर्देशों का पालन करें।",
-                    "Earthquake"
-                )
-            } else {
-                toast("Switch to Manual Alert to use this button.")
+        languageSpinner = Spinner(this).apply {
+            background = rounded(surfaceLight, 12)
+            setPadding(dp(12), dp(5), dp(12), dp(5))
+
+            adapter = object : ArrayAdapter<String>(
+                this@MainActivity,
+                android.R.layout.simple_spinner_item,
+                listOf("English", "Hindi")
+            ) {
+                override fun getView(
+                    position: Int,
+                    convertView: View?,
+                    parent: ViewGroup
+                ): View = spinnerItem(position, convertView)
+
+                override fun getDropDownView(
+                    position: Int,
+                    convertView: View?,
+                    parent: ViewGroup
+                ): View = spinnerItem(position, convertView)
+
+                private fun spinnerItem(
+                    position: Int,
+                    recycled: View?
+                ): View {
+                    val item = recycled as? TextView ?: TextView(
+                        this@MainActivity
+                    )
+                    item.text = getItem(position)
+                    item.textSize = 16f
+                    item.typeface = Typeface.DEFAULT_BOLD
+                    item.setTextColor(white)
+                    item.gravity = Gravity.CENTER_VERTICAL
+                    item.setPadding(dp(14), dp(12), dp(14), dp(12))
+                    item.setBackgroundColor(surfaceLight)
+                    return item
+                }
             }
         }
 
-        addFeatureButton(root, "FLOOD ALERT", teal) {
-            if (!autoMode) {
-                announce(
-                    "Flood warning. Move to a safe area and follow local authority instructions.",
-                    "बाढ़ की चेतावनी। सुरक्षित स्थान पर जाएँ और स्थानीय अधिकारियों के निर्देशों का पालन करें।",
-                    "Flood"
-                )
-            } else {
-                toast("Switch to Manual Alert to use this button.")
-            }
+        root.addView(languageSpinner,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(54)
+            ))
+
+        addSpace(root, 15)
+
+        root.addView(makeButton("STOP ANNOUNCEMENT", surfaceLight) {
+            if (ttsReady) tts.stop()
+            showToast("Announcement stopped")
+        }, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(58)
+        ))
+
+        addSpace(root, 25)
+
+        addHeading(root, "System Connection Status")
+        addLabel(root, "Hardware connection information.")
+        addSpace(root, 12)
+
+        addConnectionCard(root, "EARTHQUAKE SENSOR")
+        addConnectionCard(root, "FLOOD SENSOR")
+        addConnectionCard(root, "PHYSICAL BUZZER")
+
+        addSpace(root, 24)
+
+        addHeading(root, "Recent Announcements")
+
+        historyText = makeText(
+            "No announcements yet.", 14f, muted, false
+        ).apply {
+            setPadding(dp(15), dp(16), dp(15), dp(16))
+            background = rounded(surface, 14)
         }
 
-        addFeatureButton(root, "TEST ANNOUNCEMENT", blue) {
-            if (!autoMode) {
-                announce(
-                    "This is a VOX emergency network test announcement.",
-                    "यह VOX आपातकालीन वॉइस नेटवर्क का परीक्षण संदेश है।",
-                    "Test"
-                )
-            } else {
-                toast("Switch to Manual Alert to use this button.")
-            }
-        }
+        root.addView(historyText,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
 
-        addSpace(root, 18)
+        addSpace(root, 22)
 
-        addSectionTitle(root, "Announcement Language")
-
-        languageSpinner = Spinner(this)
-        languageSpinner.adapter = ArrayAdapter(
-            this,
-            android.R.layout.simple_spinner_dropdown_item,
-            listOf("English", "Hindi")
-        )
-        root.addView(languageSpinner)
-
-        addSpace(root, 14)
-
-        val stopButton = Button(this).apply {
-            text = "STOP ANNOUNCEMENT"
-            textSize = 15f
-            setTextColor(white)
-            setBackgroundColor(navy)
-            setOnClickListener {
-                if (ttsReady) tts.stop()
-                toast("Announcement stopped")
-            }
-        }
-        root.addView(stopButton)
-
-        addSpace(root, 20)
-
-        addSectionTitle(root, "System Connection Status")
-
-        addStatusCard(root, "EARTHQUAKE SENSOR", "Not connected", red)
-        addStatusCard(root, "FLOOD SENSOR", "Not connected", red)
-        addStatusCard(root, "PHYSICAL BUZZER", "Not connected", red)
-
-        addSpace(root, 18)
-
-        addSectionTitle(root, "Recent Announcements")
-
-        historyText = TextView(this).apply {
-            text = "No announcements yet."
-            textSize = 14f
-            setTextColor(navy)
-            setPadding(14, 14, 14, 14)
-            setBackgroundColor(white)
-        }
-        root.addView(historyText)
-
-        addSpace(root, 18)
-
-        val disclaimer = TextView(this).apply {
-            text = "VOX EXHIBITION DEMO ONLY\n\n" +
-                "Automatic sensor alerts and physical buzzer operation " +
-                "are not active until compatible hardware is connected. " +
-                "This app is not an official emergency warning service."
-            textSize = 12f
+        val disclaimer = makeText(
+            "VOX EXHIBITION DEMO ONLY\n\n" +
+            "Automatic sensor alerts and physical buzzer operation " +
+            "require compatible hardware and are not active yet.\n\n" +
+            "This app is not an official emergency warning service.",
+            12f,
+            Color.rgb(255, 180, 180),
+            false
+        ).apply {
             gravity = Gravity.CENTER
-            setTextColor(Color.rgb(150, 45, 45))
-            setPadding(12, 16, 12, 16)
+            setPadding(dp(15), dp(16), dp(15), dp(16))
+            background = rounded(Color.rgb(65, 34, 48), 14)
         }
-        root.addView(disclaimer)
 
+        root.addView(disclaimer)
         setContentView(scroll)
         updateMode()
     }
 
     private fun updateMode() {
         if (autoMode) {
-            modeText.text = "AUTO ALERT SELECTED"
-            statusText.text = "Not connected - waiting for compatible sensors"
+            modeStatus.text = "AUTO ALERT SELECTED"
+            modeStatus.setTextColor(red)
+            autoStatus.text = "NOT CONNECTED - WAITING FOR SENSORS"
         } else {
-            modeText.text = "MANUAL ALERT SELECTED"
-            statusText.text = "Manual demonstration mode"
+            modeStatus.text = "MANUAL ALERT SELECTED"
+            modeStatus.setTextColor(blue)
+            autoStatus.text = "MANUAL DEMONSTRATION MODE"
         }
     }
 
-    private fun announce(
+    private fun manualAnnounce(
         english: String,
         hindi: String,
         type: String
     ) {
+        if (autoMode) {
+            showToast("Auto Alert is waiting for sensor hardware.")
+            return
+        }
+
         val isHindi = languageSpinner.selectedItemPosition == 1
         val message = if (isHindi) hindi else english
 
@@ -260,62 +294,126 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             Locale.getDefault()
         ).format(Date())
 
-        history.add(0, "$type ALERT  •  $time\n$message")
+        history.add(0, "$type ALERT\n$time\n$message")
 
         if (history.size > 10) {
             history.removeAt(history.lastIndex)
         }
 
-        historyText.text = history.joinToString("\n\n────────────\n\n")
+        historyText.text = history.joinToString(
+            "\n\n────────────────\n\n"
+        )
 
-        if (ttsReady) {
-            val selectedLocale = if (isHindi) {
-                Locale.forLanguageTag("hi-IN")
-            } else {
-                Locale.ENGLISH
-            }
+        if (!ttsReady) {
+            showToast("Speech engine is not ready.")
+            return
+        }
 
-            val result = tts.setLanguage(selectedLocale)
-
-            if (result == TextToSpeech.LANG_MISSING_DATA ||
-                result == TextToSpeech.LANG_NOT_SUPPORTED
-            ) {
-                toast("Selected voice language is not installed.")
-                return
-            }
-
-            tts.speak(
-                message,
-                TextToSpeech.QUEUE_FLUSH,
-                null,
-                "VOX_ANNOUNCEMENT"
-            )
+        val selectedLocale = if (isHindi) {
+            Locale.forLanguageTag("hi-IN")
         } else {
-            toast("Speech engine is not ready.")
+            Locale.ENGLISH
         }
+
+        val result = tts.setLanguage(selectedLocale)
+
+        if (result == TextToSpeech.LANG_MISSING_DATA ||
+            result == TextToSpeech.LANG_NOT_SUPPORTED
+        ) {
+            showToast("Install the selected voice language on your phone.")
+            return
+        }
+
+        tts.speak(
+            message,
+            TextToSpeech.QUEUE_FLUSH,
+            null,
+            "VOX_ANNOUNCEMENT"
+        )
     }
 
-    private fun addSectionTitle(parent: LinearLayout, text: String) {
-        val title = TextView(this).apply {
-            this.text = text
-            textSize = 20f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(navy)
-            setPadding(0, 8, 0, 6)
-        }
-        parent.addView(title)
-    }
-
-    private fun addText(parent: LinearLayout, text: String) {
-        val view = TextView(this).apply {
-            this.text = text
-            textSize = 14f
-            setTextColor(Color.DKGRAY)
-        }
+    private fun addHeading(parent: LinearLayout, value: String) {
+        val view = makeText(value, 21f, white, true)
+        view.setPadding(0, dp(3), 0, dp(6))
         parent.addView(view)
     }
 
-    private fun addStatusCard(
+    private fun addLabel(parent: LinearLayout, value: String) {
+        parent.addView(makeText(value, 14f, muted, false))
+    }
+
+    private fun makeText(
+        value: String,
+        size: Float,
+        color: Int,
+        bold: Boolean
+    ): TextView {
+        return TextView(this).apply {
+            text = value
+            textSize = size
+            setTextColor(color)
+            typeface = Typeface.create(
+                "sans-serif",
+                if (bold) Typeface.BOLD else Typeface.NORMAL
+            )
+            includeFontPadding = true
+            gravity = Gravity.CENTER_VERTICAL
+        }
+    }
+
+    private fun makeButton(
+        label: String,
+        color: Int,
+        action: () -> Unit
+    ): Button {
+        return Button(this).apply {
+            text = label
+            textSize = 13f
+            isAllCaps = false
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(white)
+            gravity = Gravity.CENTER
+            includeFontPadding = true
+            minHeight = dp(54)
+            minimumHeight = dp(54)
+            minWidth = 0
+            minimumWidth = 0
+            background = rounded(color, 13)
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            stateListAnimator = null
+            setOnClickListener { action() }
+        }
+    }
+
+    private fun addFeatureCard(
+        parent: LinearLayout,
+        title: String,
+        subtitle: String,
+        color: Int,
+        action: () -> Unit
+    ) {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = rounded(surface, 14)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { action() }
+        }
+
+        card.addView(makeText(title, 15f, color, true))
+        card.addView(makeText(subtitle, 12f, muted, false))
+
+        parent.addView(card,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(10)
+            })
+    }
+
+    private fun addInfoCard(
         parent: LinearLayout,
         title: String,
         message: String,
@@ -323,72 +421,84 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     ): TextView {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(15, 12, 15, 12)
-            setBackgroundColor(white)
+            setPadding(dp(15), dp(12), dp(15), dp(12))
+            background = rounded(surface, 13)
         }
 
-        val titleView = TextView(this).apply {
-            text = title
-            textSize = 12f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.DKGRAY)
-        }
+        card.addView(makeText(title, 11f, muted, true))
 
-        val messageView = TextView(this).apply {
-            text = message
-            textSize = 15f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(color)
-            setPadding(0, 5, 0, 0)
-        }
+        val value = makeText(message, 14f, color, true)
+        value.setPadding(0, dp(6), 0, 0)
+        card.addView(value)
 
-        card.addView(titleView)
-        card.addView(messageView)
+        parent.addView(card,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(9)
+            })
 
-        val params = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        )
-        params.bottomMargin = 9
-        parent.addView(card, params)
-
-        return messageView
+        return value
     }
 
-    private fun addFeatureButton(
+    private fun addConnectionCard(
         parent: LinearLayout,
-        label: String,
-        color: Int,
-        action: () -> Unit
+        name: String
     ) {
-        val button = Button(this).apply {
-            text = label
-            textSize = 14f
-            setTextColor(white)
-            setBackgroundColor(color)
-            setOnClickListener { action() }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(13), dp(14), dp(13))
+            background = rounded(surface, 12)
         }
 
-        val params = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            58
-        )
-        params.bottomMargin = 9
-        parent.addView(button, params)
+        card.addView(makeText(name, 12f, white, true),
+            LinearLayout.LayoutParams(
+                0,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                1f
+            ))
+
+        val status = makeText(
+            "NOT CONNECTED", 10f,
+            Color.rgb(255, 190, 120), true
+        ).apply {
+            gravity = Gravity.CENTER
+            background = rounded(Color.rgb(75, 57, 48), 20)
+            setPadding(dp(9), dp(7), dp(9), dp(7))
+        }
+
+        card.addView(status)
+
+        parent.addView(card,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(8)
+            })
+    }
+
+    private fun rounded(color: Int, radius: Int): GradientDrawable {
+        return GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(radius).toFloat()
+        }
     }
 
     private fun addSpace(parent: LinearLayout, height: Int) {
-        val space = View(this)
         parent.addView(
-            space,
-            LinearLayout.LayoutParams(
-                1,
-                height
-            )
+            View(this),
+            LinearLayout.LayoutParams(1, dp(height))
         )
     }
 
-    private fun toast(message: String) {
+    private fun dp(value: Int): Int {
+        return (value * resources.displayMetrics.density).toInt()
+    }
+
+    private fun showToast(message: String) {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
     }
 
@@ -397,7 +507,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             ttsReady = true
             tts.language = Locale.ENGLISH
         } else {
-            toast("Speech engine initialization failed.")
+            ttsReady = false
         }
     }
 
