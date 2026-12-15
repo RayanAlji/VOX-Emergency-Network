@@ -6,7 +6,7 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
-import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.*
 import androidx.activity.result.contract.ActivityResultContracts
@@ -31,23 +31,32 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private lateinit var historyText: TextView
     private lateinit var languageSpinner: Spinner
     private lateinit var scanButton: Button
+    private lateinit var manualModeButton: Button
+    private lateinit var autoModeButton: Button
 
     private val cameraExecutor = Executors.newSingleThreadExecutor()
+
     private val prefs by lazy {
         getSharedPreferences("VOX_SETTINGS", MODE_PRIVATE)
     }
 
     private var scanning = false
+    private var autoMode = false
     private var speechReady = false
     private var selectedLanguage = "English"
+
     private var lastAlert = ""
     private var candidateAlert = ""
     private var candidateFrames = 0
 
     private val cameraPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            if (granted) startCamera()
-            else statusText.text = "Camera permission denied"
+            if (granted && autoMode) {
+                startCamera()
+            } else if (!granted) {
+                statusText.text = "Camera permission denied"
+                selectManualMode()
+            }
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -58,6 +67,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
         buildDashboard()
         showHistory()
+        updateModeButtons()
     }
 
     override fun onInit(status: Int) {
@@ -73,6 +83,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
 
         val scroll = ScrollView(this)
+
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
@@ -86,7 +97,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             }
         }
 
-        fun button(text: String, colour: Int, action: () -> Unit): Button {
+        fun button(
+            text: String,
+            colour: Int,
+            action: () -> Unit
+        ): Button {
             return Button(this).apply {
                 this.text = text
                 setTextColor(Color.WHITE)
@@ -101,76 +116,140 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         content.addView(heading("EMERGENCY VOICE NETWORK", 14f))
         content.addView(heading("Emergency Dashboard", 23f))
 
-        statusText = heading("● Camera scanner is stopped", 16f)
+        statusText = heading("● Manual mode selected", 16f)
         content.addView(statusText)
 
+        // Manual / Auto mode selector
+        content.addView(heading("ALERT MODE", 19f))
+
+        manualModeButton = button(
+            "MANUAL ALERT",
+            Color.rgb(40, 95, 160)
+        ) {
+            selectManualMode()
+        }
+        content.addView(manualModeButton)
+
+        autoModeButton = button(
+            "AUTO ALERT",
+            Color.rgb(25, 130, 95)
+        ) {
+            selectAutoMode()
+        }
+        content.addView(autoModeButton)
+
+        // Camera preview
         previewView = PreviewView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 250
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                250
             )
+            visibility = View.GONE
         }
         content.addView(previewView)
 
-        scanButton = button("START CAMERA SCAN", Color.rgb(25, 130, 95)) {
-            if (scanning) stopCamera()
-            else requestCamera()
+        scanButton = button(
+            "START CAMERA SCAN",
+            Color.rgb(25, 130, 95)
+        ) {
+            if (scanning) {
+                stopCamera()
+            } else if (autoMode) {
+                requestCamera()
+            }
         }
+        scanButton.visibility = View.GONE
         content.addView(scanButton)
 
         content.addView(heading("MANUAL ALERTS", 19f))
 
         content.addView(
-            button("RED — EARTHQUAKE DEMO", Color.rgb(190, 45, 55)) {
-                announceAlert("earthquake")
+            button(
+                "RED — EARTHQUAKE DEMO",
+                Color.rgb(190, 45, 55)
+            ) {
+                if (!autoMode) {
+                    announceAlert("earthquake")
+                } else {
+                    statusText.text =
+                        "Switch to Manual mode to use manual alerts"
+                }
             }
         )
 
         content.addView(
-            button("ORANGE / YELLOW — FLOOD DEMO", Color.rgb(210, 125, 20)) {
-                announceAlert("flood")
+            button(
+                "ORANGE / YELLOW — FLOOD DEMO",
+                Color.rgb(210, 125, 20)
+            ) {
+                if (!autoMode) {
+                    announceAlert("flood")
+                } else {
+                    statusText.text =
+                        "Switch to Manual mode to use manual alerts"
+                }
             }
         )
 
         content.addView(heading("ANNOUNCEMENT LANGUAGE", 18f))
 
         languageSpinner = Spinner(this)
+
         val languages = listOf("English", "Hindi")
+
         languageSpinner.adapter = ArrayAdapter(
             this,
             android.R.layout.simple_spinner_dropdown_item,
             languages
         )
+
         languageSpinner.setSelection(
             if (selectedLanguage == "Hindi") 1 else 0
         )
+
         languageSpinner.onItemSelectedListener =
-            object : android.widget.AdapterView.OnItemSelectedListener {
-                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+            object : AdapterView.OnItemSelectedListener {
+
+                override fun onNothingSelected(
+                    parent: AdapterView<*>?
+                ) {}
+
                 override fun onItemSelected(
-                    parent: android.widget.AdapterView<*>?,
-                    view: android.view.View?,
+                    parent: AdapterView<*>?,
+                    view: View?,
                     position: Int,
                     id: Long
                 ) {
                     selectedLanguage = languages[position]
-                    prefs.edit().putString("language", selectedLanguage).apply()
+                    prefs.edit()
+                        .putString("language", selectedLanguage)
+                        .apply()
+
                     if (speechReady) setSpeechLanguage()
                 }
             }
+
         content.addView(languageSpinner)
 
         content.addView(
-            button("STOP ANNOUNCEMENT", Color.rgb(80, 85, 105)) {
+            button(
+                "STOP ANNOUNCEMENT",
+                Color.rgb(80, 85, 105)
+            ) {
                 if (::tts.isInitialized) tts.stop()
             }
         )
 
         content.addView(heading("ALERT HISTORY", 20f))
+
         historyText = heading("No alerts yet", 14f)
         content.addView(historyText)
 
         content.addView(
-            button("CLEAR HISTORY", Color.rgb(75, 80, 95)) {
+            button(
+                "CLEAR HISTORY",
+                Color.rgb(75, 80, 95)
+            ) {
                 prefs.edit().remove("history").apply()
                 showHistory()
             }
@@ -178,25 +257,68 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
         content.addView(
             heading(
-                "DEMO ONLY: VOX colour detection is an exhibition demonstration, " +
-                "not an official emergency warning system or a real disaster detector.",
+                "DEMO ONLY: VOX colour detection is an exhibition " +
+                    "demonstration, not an official emergency warning " +
+                    "system or a real disaster detector.",
                 13f
             )
         )
 
         scroll.addView(content)
+
         root.addView(
             scroll,
             LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
+                1f
             )
         )
+
         setContentView(root)
     }
 
+    private fun updateModeButtons() {
+        if (autoMode) {
+            manualModeButton.alpha = 0.55f
+            autoModeButton.alpha = 1f
+        } else {
+            manualModeButton.alpha = 1f
+            autoModeButton.alpha = 0.55f
+        }
+    }
+
+    private fun selectManualMode() {
+        autoMode = false
+
+        if (scanning) stopCamera()
+
+        previewView.visibility = View.GONE
+        scanButton.visibility = View.GONE
+
+        statusText.text = "● Manual mode selected"
+        updateModeButtons()
+    }
+
+    private fun selectAutoMode() {
+        autoMode = true
+
+        previewView.visibility = View.VISIBLE
+        scanButton.visibility = View.VISIBLE
+
+        statusText.text = "● Auto mode — preparing camera"
+        updateModeButtons()
+
+        requestCamera()
+    }
+
     private fun requestCamera() {
-        if (ContextCompat.checkSelfPermission(
-                this, Manifest.permission.CAMERA
+        if (!autoMode) return
+
+        if (
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.CAMERA
             ) == PackageManager.PERMISSION_GRANTED
         ) {
             startCamera()
@@ -206,63 +328,101 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun startCamera() {
-        val providerFuture = ProcessCameraProvider.getInstance(this)
+        if (!autoMode || scanning) return
+
+        val providerFuture =
+            ProcessCameraProvider.getInstance(this)
 
         providerFuture.addListener({
-            val provider = providerFuture.get()
 
-            val preview = Preview.Builder().build().also {
-                it.setSurfaceProvider(previewView.surfaceProvider)
-            }
-
-            val analysis = ImageAnalysis.Builder()
-                .setBackpressureStrategy(
-                    ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST
-                )
-                .build()
-
-            analysis.setAnalyzer(cameraExecutor) { image ->
-                val detected = detectColour(image)
-                image.close()
-
-                runOnUiThread {
-                    processDetection(detected)
-                }
-            }
+            if (!autoMode) return@addListener
 
             try {
+                val provider = providerFuture.get()
+
+                val preview = Preview.Builder()
+                    .build()
+                    .also {
+                        it.setSurfaceProvider(
+                            previewView.surfaceProvider
+                        )
+                    }
+
+                val analysis = ImageAnalysis.Builder()
+                    .setBackpressureStrategy(
+                        ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST
+                    )
+                    .build()
+
+                analysis.setAnalyzer(cameraExecutor) { image ->
+                    val detected = try {
+                        detectColour(image)
+                    } catch (e: Exception) {
+                        ""
+                    } finally {
+                        // Image is closed below in the safe block.
+                    }
+
+                    image.close()
+
+                    runOnUiThread {
+                        if (autoMode && scanning) {
+                            processDetection(detected)
+                        }
+                    }
+                }
+
                 provider.unbindAll()
+
                 provider.bindToLifecycle(
                     this,
                     CameraSelector.DEFAULT_BACK_CAMERA,
                     preview,
                     analysis
                 )
+
                 scanning = true
                 scanButton.text = "STOP CAMERA SCAN"
-                statusText.text = "● Scanning for red and orange/yellow"
+                statusText.text =
+                    "● Auto scanning for red and orange/yellow"
+
             } catch (e: Exception) {
-                statusText.text = "Could not start camera"
+                scanning = false
+                statusText.text =
+                    "Could not start camera: ${e.localizedMessage}"
+                scanButton.text = "START CAMERA SCAN"
             }
+
         }, ContextCompat.getMainExecutor(this))
     }
 
     private fun stopCamera() {
+        scanning = false
+
         val future = ProcessCameraProvider.getInstance(this)
+
         future.addListener({
-            future.get().unbindAll()
+            try {
+                future.get().unbindAll()
+            } catch (_: Exception) {
+            }
         }, ContextCompat.getMainExecutor(this))
 
-        scanning = false
         lastAlert = ""
         candidateAlert = ""
         candidateFrames = 0
+
         scanButton.text = "START CAMERA SCAN"
-        statusText.text = "● Camera scanner is stopped"
+
+        if (autoMode) {
+            statusText.text = "● Auto mode — camera stopped"
+        }
     }
 
-    // Samples the centre area of the camera image and classifies colours.
-    private fun detectColour(image: androidx.camera.core.ImageProxy): String {
+    // Samples the centre area of the camera image.
+    private fun detectColour(
+        image: androidx.camera.core.ImageProxy
+    ): String {
         val yPlane = image.planes[0]
         val uPlane = image.planes[1]
         val vPlane = image.planes[2]
@@ -270,13 +430,13 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val width = image.width
         val height = image.height
 
-        var redCount = 0
-        var orangeCount = 0
-        var samples = 0
-
         val yBuffer = yPlane.buffer
         val uBuffer = uPlane.buffer
         val vBuffer = vPlane.buffer
+
+        var redCount = 0
+        var orangeCount = 0
+        var samples = 0
 
         val left = width / 5
         val right = width * 4 / 5
@@ -285,42 +445,67 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
         for (y in top until bottom step 12) {
             for (x in left until right step 12) {
-                val yIndex = y * yPlane.rowStride + x * yPlane.pixelStride
+
+                val yIndex =
+                    y * yPlane.rowStride + x * yPlane.pixelStride
+
                 val uvX = x / 2
                 val uvY = y / 2
 
-                val uIndex = uvY * uPlane.rowStride + uvX * uPlane.pixelStride
-                val vIndex = uvY * vPlane.rowStride + uvX * vPlane.pixelStride
+                val uIndex =
+                    uvY * uPlane.rowStride +
+                        uvX * uPlane.pixelStride
 
-                if (yIndex >= yBuffer.limit() ||
-                    uIndex >= uBuffer.limit() ||
-                    vIndex >= vBuffer.limit()
+                val vIndex =
+                    uvY * vPlane.rowStride +
+                        uvX * vPlane.pixelStride
+
+                if (
+                    yIndex < 0 || yIndex >= yBuffer.limit() ||
+                    uIndex < 0 || uIndex >= uBuffer.limit() ||
+                    vIndex < 0 || vIndex >= vBuffer.limit()
                 ) continue
 
-                val yy = yBuffer.get(yIndex).toInt() and 0xff
-                val uu = (uBuffer.get(uIndex).toInt() and 0xff) - 128
-                val vv = (vBuffer.get(vIndex).toInt() and 0xff) - 128
+                val yy =
+                    yBuffer.get(yIndex).toInt() and 0xff
 
-                val r = (yy + 1.402 * vv).toInt().coerceIn(0, 255)
-                val g = (yy - 0.344 * uu - 0.714 * vv)
-                    .toInt().coerceIn(0, 255)
-                val b = (yy + 1.772 * uu).toInt().coerceIn(0, 255)
+                val uu =
+                    (uBuffer.get(uIndex).toInt() and 0xff) - 128
+
+                val vv =
+                    (vBuffer.get(vIndex).toInt() and 0xff) - 128
+
+                val r = (
+                    yy + 1.402 * vv
+                ).toInt().coerceIn(0, 255)
+
+                val g = (
+                    yy - 0.344 * uu - 0.714 * vv
+                ).toInt().coerceIn(0, 255)
+
+                val b = (
+                    yy + 1.772 * uu
+                ).toInt().coerceIn(0, 255)
 
                 if (yy < 65) continue
 
                 val isRed =
                     r > 125 &&
-                    r.toDouble() > g.toDouble() * 1.45 &&
-                    r.toDouble() > b.toDouble() * 1.35
+                        r.toDouble() > g.toDouble() * 1.45 &&
+                        r.toDouble() > b.toDouble() * 1.35
+
                 val isOrangeYellow =
                     r > 145 &&
-                    g > 85 &&
-                    r.toDouble() > b.toDouble() * 1.35 &&
-                    g.toDouble() > b.toDouble() * 1.15 &&
-                    r >= g
+                        g > 85 &&
+                        r.toDouble() > b.toDouble() * 1.35 &&
+                        g.toDouble() > b.toDouble() * 1.15 &&
+                        r >= g
 
-                if (isRed) redCount++
-                else if (isOrangeYellow) orangeCount++
+                if (isRed) {
+                    redCount++
+                } else if (isOrangeYellow) {
+                    orangeCount++
+                }
 
                 samples++
             }
@@ -332,20 +517,26 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val orangeRatio = orangeCount.toFloat() / samples
 
         return when {
-            redRatio > 0.12f && redCount > orangeCount * 1.3f -> "earthquake"
+            redRatio > 0.12f &&
+                redCount > orangeCount * 1.3f -> "earthquake"
+
             orangeRatio > 0.12f -> "flood"
+
             else -> ""
         }
     }
 
     private fun processDetection(detected: String) {
-        if (!scanning) return
+        if (!scanning || !autoMode) return
 
         if (detected.isEmpty()) {
             candidateAlert = ""
             candidateFrames = 0
             lastAlert = ""
-            statusText.text = "● Scanning — no alert colour detected"
+
+            statusText.text =
+                "● Auto scanning — no alert colour detected"
+
             return
         }
 
@@ -356,13 +547,14 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             candidateFrames = 1
         }
 
-        statusText.text = if (detected == "earthquake") {
-            "● Red colour detected — checking..."
-        } else {
-            "● Orange/yellow colour detected — checking..."
-        }
+        statusText.text =
+            if (detected == "earthquake") {
+                "● Red colour detected — checking..."
+            } else {
+                "● Orange/yellow colour detected — checking..."
+            }
 
-        // Require several consecutive frames before announcing.
+        // Confirm the same colour across several camera frames.
         if (candidateFrames >= 5 && detected != lastAlert) {
             lastAlert = detected
             announceAlert(detected)
@@ -375,17 +567,24 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
         if (type == "earthquake") {
             title = "Earthquake demonstration alert"
+
             message = if (selectedLanguage == "Hindi") {
-                "ध्यान दें। भूकंप का प्रदर्शन अलर्ट मिला है। यह केवल एक मॉडल प्रदर्शन है।"
+                "ध्यान दें। भूकंप का प्रदर्शन अलर्ट मिला है। " +
+                    "यह केवल एक मॉडल प्रदर्शन है।"
             } else {
-                "Attention. Earthquake demonstration alert detected. This is only a model demonstration."
+                "Attention. Earthquake demonstration alert detected. " +
+                    "This is only a model demonstration."
             }
+
         } else {
             title = "Flood demonstration alert"
+
             message = if (selectedLanguage == "Hindi") {
-                "ध्यान दें। बाढ़ का प्रदर्शन अलर्ट मिला है। यह केवल एक मॉडल प्रदर्शन है।"
+                "ध्यान दें। बाढ़ का प्रदर्शन अलर्ट मिला है। " +
+                    "यह केवल एक मॉडल प्रदर्शन है।"
             } else {
-                "Attention. Flood demonstration alert detected. This is only a model demonstration."
+                "Attention. Flood demonstration alert detected. " +
+                    "This is only a model demonstration."
             }
         }
 
@@ -393,7 +592,12 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
         if (speechReady) {
             setSpeechLanguage()
-            tts.speak(message, TextToSpeech.QUEUE_FLUSH, null, "VOX_ALERT")
+            tts.speak(
+                message,
+                TextToSpeech.QUEUE_FLUSH,
+                null,
+                "VOX_ALERT"
+            )
         }
 
         saveHistory(title)
@@ -405,18 +609,22 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         } else {
             Locale.US
         }
+
         tts.language = locale
     }
 
     private fun saveHistory(title: String) {
         val history = try {
-            JSONArray(prefs.getString("history", "[]") ?: "[]")
+            JSONArray(
+                prefs.getString("history", "[]") ?: "[]"
+            )
         } catch (e: Exception) {
             JSONArray()
         }
 
         val timestamp = SimpleDateFormat(
-            "dd MMM yyyy, hh:mm a", Locale.getDefault()
+            "dd MMM yyyy, hh:mm a",
+            Locale.getDefault()
         ).format(Date())
 
         val updated = JSONArray()
@@ -426,7 +634,10 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             updated.put(history.getString(i))
         }
 
-        prefs.edit().putString("history", updated.toString()).apply()
+        prefs.edit()
+            .putString("history", updated.toString())
+            .apply()
+
         showHistory()
     }
 
@@ -434,7 +645,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         if (!::historyText.isInitialized) return
 
         val history = try {
-            JSONArray(prefs.getString("history", "[]") ?: "[]")
+            JSONArray(
+                prefs.getString("history", "[]") ?: "[]"
+            )
         } catch (e: Exception) {
             JSONArray()
         }
@@ -445,9 +658,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
 
         val lines = mutableListOf<String>()
+
         for (i in 0 until history.length()) {
             lines.add("• ${history.getString(i)}")
         }
+
         historyText.text = lines.joinToString("\n")
     }
 
@@ -456,6 +671,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             tts.stop()
             tts.shutdown()
         }
+
         cameraExecutor.shutdown()
         super.onDestroy()
     }
