@@ -308,10 +308,16 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
                 if (yy < 65) continue
 
-                val isRed = r > 125 && r > g * 1.45 && r > b * 1.35
+                val isRed =
+                    r > 125 &&
+                    r.toDouble() > g.toDouble() * 1.45 &&
+                    r.toDouble() > b.toDouble() * 1.35
                 val isOrangeYellow =
-                    r > 145 && g > 85 && r > b * 1.35 &&
-                    g > b * 1.15 && r >= g
+                    r > 145 &&
+                    g > 85 &&
+                    r.toDouble() > b.toDouble() * 1.35 &&
+                    g.toDouble() > b.toDouble() * 1.15 &&
+                    r >= g
 
                 if (isRed) redCount++
                 else if (isOrangeYellow) orangeCount++
